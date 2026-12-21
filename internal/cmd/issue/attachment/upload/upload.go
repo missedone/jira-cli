@@ -49,21 +49,8 @@ func run(cmd *cobra.Command, args []string) error {
 	client := api.DefaultClient(debug)
 
 	paths := args[1:]
-	// Validate every path first so a typo does not leave a partial upload.
-	for _, path := range paths {
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return fmt.Errorf("jira: %q is a directory", path)
-		}
-		// Stat does not check permissions; opening does.
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		_ = f.Close()
+	if err := validatePaths(paths); err != nil {
+		return err
 	}
 
 	for i, path := range paths {
@@ -73,6 +60,30 @@ func run(cmd *cobra.Command, args []string) error {
 			}
 			return err
 		}
+	}
+	return nil
+}
+
+// validatePaths checks every path first so a bad one does not leave a partial upload.
+func validatePaths(paths []string) error {
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return fmt.Errorf("jira: %q is a directory", path)
+		}
+		// Opening a FIFO blocks and a device never ends.
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("jira: %q is not a regular file", path)
+		}
+		// Stat does not check permissions; opening does.
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		_ = f.Close()
 	}
 	return nil
 }

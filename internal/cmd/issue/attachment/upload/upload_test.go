@@ -6,12 +6,11 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestRunRejectsUnreadableFileBeforeUpload(t *testing.T) {
+func TestValidatePathsRejectsUnreadableFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("file mode bits do not deny reads on Windows")
 	}
@@ -24,11 +23,27 @@ func TestRunRejectsUnreadableFileBeforeUpload(t *testing.T) {
 	require.NoError(t, os.WriteFile(ok, []byte("a"), 0o600))
 	require.NoError(t, os.WriteFile(locked, []byte("b"), 0o000))
 
-	cmd := &cobra.Command{}
-	cmd.Flags().Bool("debug", false, "")
+	assert.ErrorIs(t, validatePaths([]string{ok, locked}), os.ErrPermission)
+}
 
-	err := run(cmd, []string{"TEST-1", ok, locked})
+func TestValidatePathsRejectsDirectory(t *testing.T) {
+	assert.ErrorContains(t, validatePaths([]string{t.TempDir()}), "is a directory")
+}
 
-	// Fails in preflight, before any request is made.
-	assert.ErrorIs(t, err, os.ErrPermission)
+func TestValidatePathsRejectsMissingFile(t *testing.T) {
+	assert.Error(t, validatePaths([]string{filepath.Join(t.TempDir(), "nope")}))
+}
+
+func TestValidatePathsRejectsNonRegularFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/null on Windows")
+	}
+	assert.ErrorContains(t, validatePaths([]string{os.DevNull}), "not a regular file")
+}
+
+func TestValidatePathsAcceptsRegularFiles(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "a.txt")
+	require.NoError(t, os.WriteFile(f, []byte("a"), 0o600))
+
+	assert.NoError(t, validatePaths([]string{f}))
 }
