@@ -3,6 +3,7 @@ package upload
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -11,6 +12,9 @@ import (
 )
 
 func TestRunRejectsUnreadableFileBeforeUpload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode bits do not deny reads on Windows")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores file permissions")
 	}
