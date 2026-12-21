@@ -265,3 +265,12 @@ func ProxyDownloadAttachment(c *jira.Client, attachmentID string, dst io.Writer)
 	}
 	return c.DownloadAttachment(attachmentID, dst)
 }
+
+// ProxyUploadAttachment uploads a file to an issue using the API version
+// appropriate for the configured installation type.
+func ProxyUploadAttachment(c *jira.Client, issueKey, filename string, src io.Reader) ([]*jira.Attachment, error) {
+	if viper.GetString("installation") == jira.InstallationTypeLocal {
+		return c.UploadAttachmentV2(issueKey, filename, src)
+	}
+	return c.UploadAttachment(issueKey, filename, src)
+}

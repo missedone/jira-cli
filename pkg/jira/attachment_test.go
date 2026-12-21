@@ -3,6 +3,7 @@ package jira
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -87,4 +88,70 @@ func TestDownloadAttachmentUnexpectedResponse(t *testing.T) {
 	var unexpected *ErrUnexpectedResponse
 	require.ErrorAs(t, err, &unexpected)
 	assert.Equal(t, http.StatusNotFound, unexpected.StatusCode)
+}
+
+func TestUploadAttachment(t *testing.T) {
+	for _, ver := range []string{"2", "3"} {
+		t.Run("v"+ver, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, fmt.Sprintf("/rest/api/%s/issue/TEST-1/attachments", ver), r.URL.Path)
+				assert.Equal(t, "no-check", r.Header.Get("X-Atlassian-Token"))
+
+				require.NoError(t, r.ParseMultipartForm(1<<20))
+				f, h, err := r.FormFile("file")
+				require.NoError(t, err)
+				defer func() { _ = f.Close() }()
+				assert.Equal(t, "shot.png", h.Filename)
+				content, err := io.ReadAll(f)
+				require.NoError(t, err)
+				assert.Equal(t, "data", string(content))
+
+				_, _ = w.Write([]byte(`[{"id":"10001","filename":"shot.png"}]`))
+			}))
+			defer server.Close()
+
+			client := NewClient(Config{Server: server.URL}, WithTimeout(3*time.Second))
+			var (
+				out []*Attachment
+				err error
+			)
+			if ver == "2" {
+				out, err = client.UploadAttachmentV2("TEST-1", "/tmp/dir/shot.png", bytes.NewBufferString("data"))
+			} else {
+				out, err = client.UploadAttachment("TEST-1", "/tmp/dir/shot.png", bytes.NewBufferString("data"))
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, []*Attachment{{ID: "10001", Filename: "shot.png"}}, out)
+		})
+	}
+}
+
+func TestUploadAttachmentUnexpectedStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer server.Close()
+
+	client := NewClient(Config{Server: server.URL}, WithTimeout(3*time.Second))
+	out, err := client.UploadAttachment("TEST-1", "shot.png", bytes.NewBufferString("data"))
+
+	assert.Nil(t, out)
+	var unexpected *ErrUnexpectedResponse
+	assert.ErrorAs(t, err, &unexpected)
+}
+
+func TestUploadAttachmentEmptyResult(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+
+	client := NewClient(Config{Server: server.URL}, WithTimeout(3*time.Second))
+	out, err := client.UploadAttachment("TEST-1", "shot.png", bytes.NewBufferString("data"))
+
+	assert.Nil(t, out)
+	assert.ErrorIs(t, err, ErrNoResult)
 }
