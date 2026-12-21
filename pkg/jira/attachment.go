@@ -1,12 +1,15 @@
 package jira
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
+	"path/filepath"
 )
 
 // Attachment holds Jira attachment metadata.
@@ -103,4 +106,60 @@ func (c *Client) downloadAttachment(attachmentID string, dst io.Writer, ver stri
 
 	_, err = io.Copy(dst, res.Body)
 	return err
+}
+
+// UploadAttachment attaches the content read from src to an issue using the v3 API.
+func (c *Client) UploadAttachment(issueKey, filename string, src io.Reader) ([]*Attachment, error) {
+	return c.uploadAttachment(issueKey, filename, src, apiVersion3)
+}
+
+// UploadAttachmentV2 attaches the content read from src to an issue using the v2 API.
+func (c *Client) UploadAttachmentV2(issueKey, filename string, src io.Reader) ([]*Attachment, error) {
+	return c.uploadAttachment(issueKey, filename, src, apiVersion2)
+}
+
+func (c *Client) uploadAttachment(issueKey, filename string, src io.Reader, ver string) ([]*Attachment, error) {
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	part, err := w.CreateFormFile("file", filepath.Base(filename))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := io.Copy(part, src); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+
+	path := fmt.Sprintf("/issue/%s/attachments", url.PathEscape(issueKey))
+	headers := Header{
+		"Accept":            "application/json",
+		"Content-Type":      w.FormDataContentType(),
+		"X-Atlassian-Token": "no-check", // required by Jira for multipart uploads
+	}
+
+	var res *http.Response
+	if ver == apiVersion2 {
+		res, err = c.PostV2(context.Background(), path, body.Bytes(), headers)
+	} else {
+		res, err = c.Post(context.Background(), path, body.Bytes(), headers)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if res == nil {
+		return nil, ErrEmptyResponse
+	}
+	defer func() { _ = res.Body.Close() }()
+
+	if res.StatusCode != http.StatusOK {
+		return nil, formatUnexpectedResponse(res)
+	}
+
+	var out []*Attachment
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
