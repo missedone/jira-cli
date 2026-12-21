@@ -346,7 +346,9 @@ func dump(req *http.Request, res *http.Response) {
 		}
 	}
 
-	reqDump, _ := httputil.DumpRequest(req, true)
+	// Skip multipart bodies: they carry uploaded file contents.
+	withBody := !strings.HasPrefix(req.Header.Get("Content-Type"), "multipart/")
+	reqDump, _ := httputil.DumpRequest(req, withBody)
 
 	// Restore the original headers.
 	req.Header = origHeader

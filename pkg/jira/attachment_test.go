@@ -3,6 +3,7 @@ package jira
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -102,6 +103,9 @@ func TestUploadAttachment(t *testing.T) {
 				require.NoError(t, err)
 				defer func() { _ = f.Close() }()
 				assert.Equal(t, "shot.png", h.Filename)
+				content, err := io.ReadAll(f)
+				require.NoError(t, err)
+				assert.Equal(t, "data", string(content))
 
 				_, _ = w.Write([]byte(`[{"id":"10001","filename":"shot.png"}]`))
 			}))
@@ -122,4 +126,18 @@ func TestUploadAttachment(t *testing.T) {
 			assert.Equal(t, []*Attachment{{ID: "10001", Filename: "shot.png"}}, out)
 		})
 	}
+}
+
+func TestUploadAttachmentUnexpectedStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer server.Close()
+
+	client := NewClient(Config{Server: server.URL}, WithTimeout(3*time.Second))
+	out, err := client.UploadAttachment("TEST-1", "shot.png", bytes.NewBufferString("data"))
+
+	assert.Nil(t, out)
+	var unexpected *ErrUnexpectedResponse
+	assert.ErrorAs(t, err, &unexpected)
 }

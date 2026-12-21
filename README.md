@@ -583,6 +583,16 @@ $ jira issue attachment download ISSUE-1 10001
 $ jira issue attachment download ISSUE-1 10001 --output ./downloads/report.pdf
 ```
 
+The `attachment upload` command (alias `add`) attaches one or more local files to an issue.
+
+```sh
+# Attach a file
+$ jira issue attachment upload ISSUE-1 ./screenshot.png
+
+# Attach several files
+$ jira issue attachment upload ISSUE-1 ./a.png ./b.log
+```
+
 #### Comment
 The `comment` command provides a list of sub-commands to manage issue comments.
 

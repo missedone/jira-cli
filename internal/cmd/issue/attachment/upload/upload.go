@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -47,8 +48,23 @@ func run(cmd *cobra.Command, args []string) error {
 	issueKey := cmdutil.GetJiraIssueKey(viper.GetString("project.key"), args[0])
 	client := api.DefaultClient(debug)
 
-	for _, path := range args[1:] {
+	paths := args[1:]
+	// Validate every path first so a typo does not leave a partial upload.
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return fmt.Errorf("jira: %q is a directory", path)
+		}
+	}
+
+	for i, path := range paths {
 		if err := uploadFile(client, issueKey, path); err != nil {
+			if i > 0 {
+				return fmt.Errorf("%w (already attached: %s)", err, strings.Join(paths[:i], ", "))
+			}
 			return err
 		}
 	}
@@ -61,14 +77,6 @@ func uploadFile(client *jira.Client, issueKey, path string) error {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	if info.IsDir() {
-		return fmt.Errorf("jira: %q is a directory", path)
-	}
 
 	s := cmdutil.Info(fmt.Sprintf("Uploading %q...", filepath.Base(path)))
 	defer s.Stop()
