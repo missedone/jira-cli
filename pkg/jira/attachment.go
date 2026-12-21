@@ -161,5 +161,8 @@ func (c *Client) uploadAttachment(issueKey, filename string, src io.Reader, ver 
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		return nil, err
 	}
+	if len(out) == 0 {
+		return nil, ErrNoResult
+	}
 	return out, nil
 }

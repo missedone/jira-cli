@@ -141,3 +141,17 @@ func TestUploadAttachmentUnexpectedStatus(t *testing.T) {
 	var unexpected *ErrUnexpectedResponse
 	assert.ErrorAs(t, err, &unexpected)
 }
+
+func TestUploadAttachmentEmptyResult(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+
+	client := NewClient(Config{Server: server.URL}, WithTimeout(3*time.Second))
+	out, err := client.UploadAttachment("TEST-1", "shot.png", bytes.NewBufferString("data"))
+
+	assert.Nil(t, out)
+	assert.ErrorIs(t, err, ErrNoResult)
+}

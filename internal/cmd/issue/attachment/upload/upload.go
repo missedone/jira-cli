@@ -58,6 +58,12 @@ func run(cmd *cobra.Command, args []string) error {
 		if info.IsDir() {
 			return fmt.Errorf("jira: %q is a directory", path)
 		}
+		// Stat does not check permissions; opening does.
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		_ = f.Close()
 	}
 
 	for i, path := range paths {
